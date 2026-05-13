@@ -1274,22 +1274,44 @@ class AIManager:
             return True
         return False
     
-    async def chat(self, session_id: str, message: str) -> str:
-        """发送聊天消息"""
-        if session_id not in self.sessions:
-            return "会话已过期，请重新开始对话。"
+   async def chat(self, session_id: str, message: str, current_stress: float = None) -> str:
+    """发送聊天消息，可选传入当前实时压力值"""
+    
+    # 获取实时压力值（如果没有传入）
+    if current_stress is None and self.db_manager:
+        conn = sqlite3.connect(self.db_manager.db_path)
+        cursor = conn.cursor()
+        cursor.execute('''
+            SELECT probability FROM predictions 
+            WHERE source = 'realtime'
+            ORDER BY timestamp DESC 
+            LIMIT 1
+        ''')
+        row = cursor.fetchone()
+        conn.close()
+        current_stress = row[0] if row else 0.5
+    
+    # 获取压力趋势（最近1小时）
+    if self.db_manager:
+        conn = sqlite3.connect(self.db_manager.db_path)
+        df_trend = pd.read_sql_query('''
+            SELECT timestamp, probability
+            FROM predictions 
+            WHERE timestamp > datetime('now', '-1 hour')
+            ORDER BY timestamp
+        ''', conn)
+        conn.close()
         
-        session = self.sessions[session_id]
-        session.last_activity = datetime.now()
-        
-        # 添加用户消息到历史
-        session.messages.append({"role": "user", "content": message})
-        
-        # 构建系统提示词
-        system_prompt = """你是一个专业的压力分析助手，帮助用户缓解压力、提供心理健康建议。
-请根据用户的问题提供专业、温暖、实用的建议。
-回答要简洁、有帮助，使用中文。
-如果用户提到压力相关的问题，可以询问具体情况并提供缓解建议。"""
+        if not df_trend.empty:
+            trend = "increasing" if df_trend['probability'].iloc[-1] > df_trend['probability'].iloc[0] else "decreasing"
+            trend_text = f"Stress trend over the last hour: {trend}"
+        else:
+            trend_text = "Insufficient data for trend analysis"
+    
+    # 构建包含实时数据的系统提示词
+    system_prompt = f"""You are a stress analysis assistant. Current user stress level: {current_stress*100:.1f}%. {trend_text}
+    
+Provide warm, practical advice in English. Keep responses under 150 words."""
         
         # 构建消息列表
         messages = [
