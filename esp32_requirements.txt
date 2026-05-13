@@ -1,0 +1,6 @@
+MPU6050 1.4.4
+SdFat-Adafruit Fork 2.3.103
+SparkFun MAX3010x Pulse and Proximity Sensor Library 1.1.2
+U8g2 2.36.18
+Arduino Json 7.4.3
+EmotiBit ArduinoFilters @ ^1.0.1

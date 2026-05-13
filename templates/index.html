@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CareFree - Stress Monitoring System</title>
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.socket.io/4.5.0/socket.io.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Roboto', sans-serif; }
+        
+        :root {
+            --fs-display-lg: 3.562rem; --fs-headline-md: 1.75rem; --fs-title-lg: 1.25rem;
+            --fs-title-md: 1rem; --fs-body-lg: 1rem; --fs-body-md: 0.875rem; --fs-body-sm: 0.75rem;
+            --fs-label-lg: 0.875rem; --fs-label-md: 0.75rem;
+            --spacing-xs: 3px; --spacing-sm: 6px; --spacing-md: 12px; --spacing-lg: 18px; --spacing-xl: 24px;
+            --radius-sm: 8px; --radius-md: 16px; --radius-lg: 24px; --radius-xl: 32px;
+            --transition-fast: 0.2s cubic-bezier(0.4, 0, 0.2, 1); --transition-normal: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            --sidebar-width: 260px; --sidebar-collapsed-width: 70px;
+            --md-background: #ffffff; --md-surface: #fffef5; --md-surface-variant: #f5f2e9;
+            --md-primary: #ff8a65; --md-primary-container: #ffccbc; --md-secondary: #a1887f;
+            --md-error: #e53935; --md-on-primary: #ffffff; --md-on-surface: #3e2723;
+            --md-on-surface-variant: #5d4037; --md-outline: #bcaaa4; --md-outline-variant: #d7ccc8;
+            --md-shadow: rgba(121, 85, 72, 0.1);
+            --md-status-normal: #4caf50; --md-status-warning: #ff9800; --md-status-stress: #f44336;
+            --component-bg-primary: var(--md-surface); --component-bg-secondary: #f9f8f0;
+            --chart-grid-line: rgba(158,158,158,0.2); --chart-axis-text: #5d4037;
+        }
+        
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --md-background: #121212; --md-surface: #1e1e1e; --md-surface-variant: #2d2d2d;
+                --md-primary: #ff8a65; --md-primary-container: #5d4037; --md-on-surface: #eceff1;
+                --md-on-surface-variant: #b0bec5; --md-outline: #5a5a5a; --md-outline-variant: #424242;
+                --component-bg-primary: var(--md-surface); --component-bg-secondary: #252525;
+                --chart-grid-line: rgba(255,255,255,0.1); --chart-axis-text: #b0bec5;
+            }
+        }
+        
+        body { background-color: var(--md-background); color: var(--md-on-surface); }
+        .app-container { display: flex; min-height: 100vh; }
+        
+        /* Sidebar styles */
+        .sidebar {
+            width: var(--sidebar-width); background-color: var(--md-surface);
+            border-right: 1px solid var(--md-outline-variant); transition: width var(--transition-normal);
+            position: relative; box-shadow: 2px 0 12px var(--md-shadow); display: flex; flex-direction: column;
+            height: 100vh; position: sticky; top: 0;
+        }
+        .sidebar.collapsed { width: var(--sidebar-collapsed-width); }
+        .sidebar-header { padding: var(--spacing-lg) var(--spacing-md); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--md-outline-variant); }
+        .sidebar-header h2 { font-size: var(--fs-title-lg); font-weight: 600; color: var(--md-primary); white-space: nowrap; transition: opacity var(--transition-normal); }
+        .sidebar.collapsed .sidebar-header h2 { opacity: 0; width: 0; }
+        .toggle-btn { background: none; border: none; color: var(--md-on-surface-variant); cursor: pointer; padding: var(--spacing-sm); border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: center; transition: all var(--transition-fast); }
+        .toggle-btn:hover { background-color: var(--md-surface-variant); transform: translateY(-1px); box-shadow: 0 4px 12px var(--md-shadow); }
+        .sidebar.collapsed .toggle-btn { margin: 0 auto; }
+        
+        /* Mobile menu button */
+        .mobile-menu-btn { display: none; position: fixed; top: 12px; left: 12px; z-index: 1001; background-color: var(--md-primary); color: white; border: none; border-radius: 50%; width: 44px; height: 44px; cursor: pointer; box-shadow: 0 2px 8px var(--md-shadow); }
+        
+        .nav-menu { flex: 1; padding: var(--spacing-md) 0; }
+        .nav-primary { flex: 1; }
+        .nav-item {
+            display: flex; align-items: center; padding: var(--spacing-sm) var(--spacing-md);
+            margin: var(--spacing-xs) var(--spacing-sm); border-radius: var(--radius-lg);
+            cursor: pointer; transition: all var(--transition-fast); color: var(--md-on-surface-variant);
+            white-space: nowrap; font-size: var(--fs-body-md); font-weight: 400; position: relative;
+        }
+        .nav-item:hover:not(.active) { background-color: var(--md-surface-variant); padding-left: calc(var(--spacing-md) + 4px); }
+        .nav-item.active { background-color: var(--md-primary-container); color: var(--md-primary); font-weight: 500; }
+        .nav-item.active::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); height: 60%; width: 3px; background-color: var(--md-primary); border-radius: 0 2px 2px 0; }
+        .nav-item .material-icons { margin-right: var(--spacing-md); font-size: 20px; }
+        .sidebar.collapsed .nav-item .material-icons { margin-right: 0; }
+        .sidebar.collapsed .nav-item span:not(.material-icons) { display: none; }
+        .sidebar.collapsed .nav-item { justify-content: center; padding: var(--spacing-sm); }
+        
+        /* Main content area */
+        .main-content { flex: 1; padding: var(--spacing-md); overflow-y: auto; background-color: var(--md-background); transition: margin-left var(--transition-normal); }
+        .page { display: none; animation: fadeIn var(--transition-normal); }
+        .page.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        
+        /* Card styles */
+        .card { background-color: var(--component-bg-primary); border-radius: var(--radius-lg); padding: var(--spacing-lg); box-shadow: 0 4px 20px var(--md-shadow); margin-bottom: var(--spacing-lg); border: 1px solid var(--md-outline-variant); transition: transform var(--transition-fast), box-shadow var(--transition-fast); }
+        .card:hover { transform: translateY(-2px); box-shadow: 0 8px 30px var(--md-shadow); }
+        .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--spacing-md); }
+        .card-header h3 { font-size: var(--fs-title-lg); font-weight: 500; display: flex; align-items: center; gap: var(--spacing-xs); }
+        .card-header .material-icons { color: var(--md-primary); }
+        
+        /* Grid layout */
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--spacing-lg); margin-bottom: var(--spacing-lg); }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--spacing-sm); margin: var(--spacing-md) 0; }
+        
+        /* Stress meter */
+        .stress-meter { height: 32px; background-color: var(--md-surface-variant); border-radius: var(--radius-xl); overflow: hidden; margin: var(--spacing-md) 0; }
+        .stress-level { height: 100%; background: linear-gradient(90deg, var(--md-status-normal), var(--md-status-warning), var(--md-status-stress)); transition: width var(--transition-normal); }
+        
+        .stat-card { background-color: var(--component-bg-secondary); border-radius: var(--radius-md); padding: var(--spacing-md); text-align: center; }
+        .stat-value { font-size: 2rem; font-weight: 600; color: var(--md-primary); margin: var(--spacing-xs) 0; line-height: 1.2; }
+        .stat-label { color: var(--md-on-surface-variant); font-size: var(--fs-body-sm); }
+        
+        .chart-container { position: relative; height: 180px; width: 100%; margin: var(--spacing-xs) 0; }
+        
+        /* Form styles */
+        .form-group { margin-bottom: var(--spacing-md); }
+        .form-label { display: block; margin-bottom: 2px; color: var(--md-on-surface-variant); font-size: var(--fs-body-sm); font-weight: 500; }
+        .form-control { width: 100%; padding: var(--spacing-sm) var(--spacing-md); border: 1px solid var(--md-outline); border-radius: var(--radius-md); font-size: var(--fs-body-md); background-color: var(--component-bg-elevated); color: var(--md-on-surface); transition: all var(--transition-fast); }
+        .form-control:focus { outline: none; border-color: var(--md-primary); box-shadow: 0 0 0 3px rgba(255,138,101,0.15); }
+        .form-switch { position: relative; display: inline-block; width: 48px; height: 28px; }
+        .form-switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: var(--md-outline); transition: var(--transition-fast); border-radius: 34px; }
+        .slider:before { position: absolute; content: ""; height: 20px; width: 20px; left: 4px; bottom: 4px; background-color: white; transition: var(--transition-fast); border-radius: 50%; }
+        input:checked + .slider { background-color: var(--md-primary); }
+        input:checked + .slider:before { transform: translateX(20px); }
+        
+        /* Buttons */
+        .btn { padding: var(--spacing-sm) var(--spacing-md); border: none; border-radius: var(--radius-md); font-size: var(--fs-label-lg); font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: var(--spacing-xs); background-color: var(--md-surface); color: var(--md-on-surface); }
+        .btn-primary { background-color: var(--md-primary); color: var(--md-on-primary); }
+        .btn-primary:hover { filter: brightness(1.1); transform: translateY(-1px); }
+        .btn-outline { border: 1px solid var(--md-outline); background-color: var(--component-bg-elevated); }
+        .btn-danger { background-color: var(--md-error); color: white; }
+        .btn-danger:hover { filter: brightness(1.1); }
+        
+        /* Chat styles */
+        .chat-container { height: 380px; overflow-y: auto; padding: var(--spacing-sm); background-color: var(--component-bg-secondary); border-radius: var(--radius-md); margin-bottom: var(--spacing-sm); }
+        .message { margin-bottom: var(--spacing-sm); display: flex; }
+        .message.user { justify-content: flex-end; }
+        .message.assistant { justify-content: flex-start; }
+        .message-content { max-width: 80%; padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--radius-md); background-color: var(--md-surface); box-shadow: 0 1px 3px var(--md-shadow); }
+        .user .message-content { background-color: var(--md-primary); color: var(--md-on-primary); border-bottom-right-radius: 4px; }
+        .assistant .message-content { background-color: var(--md-surface); color: var(--md-on-surface); border-bottom-left-radius: 4px; }
+        .message-time { font-size: 0.7rem; opacity: 0.7; margin-top: 4px; }
+        
+        /* Alert history */
+        .alert-item { display: flex; justify-content: space-between; align-items: center; padding: var(--spacing-sm); border-bottom: 1px solid var(--md-outline-variant); }
+        .alert-item:last-child { border-bottom: none; }
+        
+        /* Status indicator */
+        .status-indicator { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: var(--spacing-xs); }
+        .status-connected { background-color: var(--md-status-normal); animation: pulse 2s infinite; }
+        .status-disconnected { background-color: var(--md-status-stress); }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+        
+        #stress-state[data-state="normal"] { color: var(--md-status-normal); }
+        #stress-state[data-state="warning"] { color: var(--md-status-warning); }
+        #stress-state[data-state="stress"] { color: var(--md-status-stress); }
+        
+        .error-toast { position: fixed; bottom: 20px; right: 20px; background-color: var(--md-error); color: white; padding: var(--spacing-md) var(--spacing-lg); border-radius: var(--radius-md); z-index: 2000; animation: slideIn 0.3s ease; display: none; }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        
+        /* Responsive */
+        @media (max-width: 768px) {
+            .mobile-menu-btn { display: flex; align-items: center; justify-content: center; }
+            .sidebar { position: fixed; z-index: 1000; transform: translateX(-100%); transition: transform var(--transition-normal); }
+            .sidebar.open { transform: translateX(0); }
+            .main-content { margin-left: 0 !important; padding: var(--spacing-sm); padding-top: 60px; }
+            .grid { grid-template-columns: 1fr; }
+            .chart-container { height: 160px; }
+        }
+        
+        
+        /* User info bar */
+        .user-bar { display: flex; align-items: center; justify-content: flex-end; gap: var(--spacing-md); padding: var(--spacing-sm) var(--spacing-md); border-bottom: 1px solid var(--md-outline-variant); margin-bottom: var(--spacing-md); }
+        .user-name { font-size: var(--fs-body-sm); color: var(--md-on-surface-variant); }
+        .logout-btn { background: none; border: none; cursor: pointer; color: var(--md-on-surface-variant); display: flex; align-items: center; gap: 4px; font-size: var(--fs-body-sm); }
+        .logout-btn:hover { color: var(--md-error); }
+        
+    </style>
+</head>
+<body>
+    <button class="mobile-menu-btn" id="mobile-menu-btn" onclick="toggleMobileSidebar()">
+        <span class="material-icons">menu</span>
+    </button>
+    
+    <div class="app-container">
+        <aside class="sidebar collapsed" id="sidebar">
+            <div class="sidebar-header">
+                <h2>CAREFREE</h2>
+                <button class="toggle-btn" onclick="toggleSidebar()">
+                    <span class="material-icons">menu</span>
+                </button>
+            </div>
+            
+            <nav class="nav-menu">
+                <div class="nav-primary">
+                    <div class="nav-item active" onclick="switchPage('dashboard')">
+                        <span class="material-icons">dashboard</span>
+                        <span>Dashboard</span>
+                    </div>
+                    <div class="nav-item" onclick="switchPage('chat')">
+                        <span class="material-icons">chat</span>
+                        <span>AI Assistant</span>
+                    </div>
+                    <div class="nav-item" onclick="switchPage('history')">
+                        <span class="material-icons">history</span>
+                        <span>History</span>
+                    </div>
+                </div>
+                <div class="nav-item" onclick="switchPage('settings')">
+                    <span class="material-icons">settings</span>
+                    <span>Settings</span>
+                </div>
+            </nav>
+        </aside>
+        
+        <main class="main-content">
+            <!-- User info bar -->
+            <div class="user-bar">
+                <span class="user-name" id="username-display"></span>
+                <button class="logout-btn" onclick="logout()">
+                    <span class="material-icons">logout</span>
+                    <span>Logout</span>
+                </button>
+            </div>
+            
+            <!-- Dashboard page -->
+            <div id="dashboard-page" class="page active">
+                <div class="card">
+                    <div class="card-header">
+                        <h3><span class="material-icons">monitor_heart</span>Real-time Stress Level</h3>
+                        <span id="connection-status">
+                            <span class="status-indicator status-disconnected"></span>
+                            <span id="ble-status">Disconnected</span>
+                        </span>
+                    </div>
+                    <div class="stress-meter"><div class="stress-level" id="stress-bar" style="width: 0%"></div></div>
+                    <div class="stats-grid">
+                        <div class="stat-card"><div class="stat-value" id="stress-prob">0%</div><div class="stat-label">Current Stress</div></div>
+                        <div class="stat-card"><div class="stat-value" id="stress-state" data-state="normal">Normal</div><div class="stat-label">Status</div></div>
+                        <div class="stat-card"><div class="stat-value" id="stress-time">--:--:--</div><div class="stat-label">Last Update</div></div>
+                    </div>
+                </div>
+                
+                <div class="grid">
+                    <div class="card"><div class="card-header"><h3><span class="material-icons">graphic_eq</span>PPG Signal</h3></div><div class="chart-container"><canvas id="ppg-chart"></canvas></div></div>
+                    <div class="card"><div class="card-header"><h3><span class="material-icons">waves</span>EDA Signal</h3></div><div class="chart-container"><canvas id="eda-chart"></canvas></div></div>
+                </div>
+                <div class="grid">
+                    <div class="card"><div class="card-header"><h3><span class="material-icons">thermostat</span>Temperature</h3></div><div class="chart-container"><canvas id="temp-chart"></canvas></div></div>
+                    <div class="card"><div class="card-header"><h3><span class="material-icons">trending_up</span>Stress Trend</h3></div><div class="chart-container"><canvas id="stress-chart"></canvas></div></div>
+                </div>
+            </div>
+            
+            <!-- Settings page -->
+            <div id="settings-page" class="page">
+                <div class="card">
+                    <div class="card-header"><h3><span class="material-icons">notifications_active</span>Alert Settings</h3></div>
+                    <div>
+                        <div class="form-group"><label class="form-label">Enable Alerts</label><label class="form-switch"><input type="checkbox" id="alert-enabled"><span class="slider"></span></label></div>
+                        <div class="form-group"><label class="form-label">Minimum Duration (hours)</label><input type="number" class="form-control" id="min-duration" value="1.0" min="0.5" max="12" step="0.5"></div>
+                        <div class="form-group"><label class="form-label">Reminder Interval (minutes)</label><input type="number" class="form-control" id="reminder-interval" value="30" min="5" max="120" step="5"></div>
+                        <div class="form-group"><label class="form-label">Stress Threshold</label><input type="number" class="form-control" id="stress-threshold" value="0.5" min="0.1" max="0.9" step="0.05"></div>
+                        <div class="form-group"><label class="form-label">Max Alerts Per Day</label><input type="number" class="form-control" id="max-alerts" value="10" min="1" max="50"></div>
+                        <div class="form-group"><label class="form-label">Max Message Length</label><input type="number" class="form-control" id="message-length" value="50" min="10" max="100" step="5"></div>
+                    </div>
+                    <div class="form-group" style="margin-top: var(--spacing-md);"><button class="btn btn-primary" onclick="saveAlertSettings()"><span class="material-icons">save</span>Save Alert Settings</button></div>
+                </div>
+                
+                <div class="card">
+                    <div class="card-header"><h3><span class="material-icons">smart_toy</span>AI Settings</h3></div>
+                    <div>
+                        <div class="form-group"><label class="form-label">API Key</label><input type="password" class="form-control" id="api-key" placeholder="Enter API Key"></div>
+                        <div class="form-group"><label class="form-label">API URL</label><input type="text" class="form-control" id="base-url" placeholder="https://api.siliconflow.cn/v1/"></div>
+                        <div class="form-group"><label class="form-label">Model</label><input type="text" class="form-control" id="ai-model" placeholder="deepseek-ai/DeepSeek-R1-0528-Qwen3-8B"></div>
+                    </div>
+                    <div class="form-group" style="margin-top: var(--spacing-md);"><button class="btn btn-primary" onclick="saveAISettings()"><span class="material-icons">save</span>Save AI Settings</button></div>
+                </div>
+            </div>
+            
+            <!-- AI Assistant page -->
+            <div id="chat-page" class="page">
+                <div class="card">
+                    <div class="card-header"><h3><span class="material-icons">chat</span>AI Stress Assistant</h3></div>
+                    <div class="chat-container" id="chat-container">
+                        <div class="text-center" id="chat-placeholder" style="text-align: center; padding: 60px 20px;">
+                                <span class="material-icons" style="text-align: center; padding: 60px 20px;">chat</span>
+                                <p>Click "Start Conversation" to begin</p>
+                        </div>
+                    </div>
+                    <div class="form-group" style="display: flex; gap: var(--spacing-sm);">
+                        <input type="text" class="form-control" id="message-input" placeholder="Type a message..." disabled>
+                        <button class="btn btn-primary" onclick="sendMessage()" id="send-message" disabled><span class="material-icons">send</span></button>
+                    </div>
+                    <div class="form-group" style="display: flex; gap: var(--spacing-sm);">
+                        <button class="btn btn-outline" onclick="startConversation()" id="start-conversation">Start Conversation</button>
+                        <button class="btn btn-outline" onclick="endConversation()" id="end-conversation" disabled>End Conversation</button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- History page -->
+            <div id="history-page" class="page">
+                <div class="card">
+                    <div class="card-header"><h3><span class="material-icons">insights</span>Historical Statistics</h3></div>
+                    <div class="stats-grid">
+                        <div class="stat-card"><div class="stat-value" id="avg-stress">0%</div><div class="stat-label">Average Stress</div></div>
+                        <div class="stat-card"><div class="stat-value" id="total-readings">0</div><div class="stat-label">Total Readings</div></div>
+                        <div class="stat-card"><div class="stat-value" id="stress-days">0</div><div class="stat-label">Stress Days</div></div>
+                    </div>
+                </div>
+                <div class="grid">
+                    <div class="card"><div class="card-header"><h3><span class="material-icons">show_chart</span>Daily Trend</h3></div><div class="chart-container"><canvas id="daily-chart"></canvas></div></div>
+                    <div class="card"><div class="card-header"><h3><span class="material-icons">schedule</span>Hourly Pattern</h3></div><div class="chart-container"><canvas id="hourly-chart"></canvas></div></div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h3><span class="material-icons">notifications</span>Alert History</h3></div>
+                    <div id="alert-history" style="max-height:300px;overflow-y:auto;"><div class="text-center">Loading...</div></div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h3><span class="material-icons">download</span>Export Data</h3></div>
+                    <button class="btn btn-outline" onclick="exportData()"><span class="material-icons">file_download</span>Export to Excel</button>
+                </div>
+            </div>
+        </main>
+    </div>
+    
+    <div class="error-toast" id="error-toast"><span id="error-message-text"></span></div>
+    
+    <script>
+        const socket = io();
+        let currentSessionId = null;
+        let sidebarCollapsed = true;
+        let username = '';
+        
+        // Get current user
+        async function getCurrentUser() {
+            try {
+                const resp = await fetch('/api/status');
+                const data = await resp.json();
+                document.getElementById('username-display').textContent = username || 'User';
+            } catch(e) {}
+        }
+        
+        // Logout
+        async function logout() {
+            await fetch('/api/logout', { method: 'POST' });
+            window.location.href = '/login';
+        }
+        
+        // Toggle sidebar
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            sidebarCollapsed = !sidebarCollapsed;
+            if (sidebarCollapsed) sidebar.classList.add('collapsed');
+            else sidebar.classList.remove('collapsed');
+        }
+        
+        function toggleMobileSidebar() {
+            document.getElementById('sidebar').classList.toggle('open');
+        }
+        
+        // Page switching
+        function switchPage(page) {
+            document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.getElementById(`${page}-page`).classList.add('active');
+            if (window.innerWidth <= 768) document.getElementById('sidebar').classList.remove('open');
+            if (page === 'history') updateHourlyAndDaily();
+        }
+        
+        function showError(msg) {
+            const toast = document.getElementById('error-toast');
+            document.getElementById('error-message-text').textContent = msg;
+            toast.style.display = 'block';
+            setTimeout(() => toast.style.display = 'none', 5000);
+        }
+        
+        // Chart initialization
+        const ctxPpg = document.getElementById('ppg-chart').getContext('2d');
+        const ctxEda = document.getElementById('eda-chart').getContext('2d');
+        const ctxTemp = document.getElementById('temp-chart').getContext('2d');
+        const ctxStress = document.getElementById('stress-chart').getContext('2d');
+        const ctxDaily = document.getElementById('daily-chart').getContext('2d');
+        const ctxHourly = document.getElementById('hourly-chart').getContext('2d');
+        
+        const chartOptions = {
+            responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { ticks: { maxTicksLimit: 6, color: 'var(--chart-axis-text)' }, grid: { display: false } },
+                y: { ticks: { color: 'var(--chart-axis-text)' }, grid: { color: 'var(--chart-grid-line)' } }
+            }
+        };
+        
+        const ppgChart = new Chart(ctxPpg, { type: 'line', data: { labels: [], datasets: [{ label: 'PPG', data: [], borderColor: '#FF6B4A', borderWidth: 2, pointRadius: 0, fill: true, tension: 0.3 }] }, options: chartOptions });
+        const edaChart = new Chart(ctxEda, { type: 'line', data: { labels: [], datasets: [{ label: 'EDA', data: [], borderColor: '#6D4C41', borderWidth: 2, pointRadius: 0, fill: true, tension: 0.3 }] }, options: chartOptions });
+        const tempChart = new Chart(ctxTemp, { type: 'line', data: { labels: [], datasets: [{ label: 'Temperature', data: [], borderColor: '#FF9800', borderWidth: 2, pointRadius: 0, fill: true, tension: 0.3 }] }, options: chartOptions });
+        const stressChart = new Chart(ctxStress, { type: 'line', data: { labels: [], datasets: [{ label: 'Stress Probability', data: [], borderColor: '#F44336', borderWidth: 2, pointRadius: 0, fill: true, tension: 0.3 }] }, options: { ...chartOptions, scales: { ...chartOptions.scales, y: { ...chartOptions.scales.y, max: 100, ticks: { callback: v => v + '%' } } } } });
+        const dailyChart = new Chart(ctxDaily, { type: 'bar', data: { labels: [], datasets: [{ label: 'Daily Average Stress', data: [], backgroundColor: 'rgba(255,138,101,0.7)', borderRadius: 4 }] }, options: { ...chartOptions, scales: { ...chartOptions.scales, y: { ...chartOptions.scales.y, max: 100, ticks: { callback: v => v + '%' } } } } });
+        const hourlyChart = new Chart(ctxHourly, { type: 'line', data: { labels: [], datasets: [{ label: 'Hourly Stress Pattern', data: [], borderColor: '#FF8A65', borderWidth: 2, fill: true, tension: 0.3 }] }, options: { ...chartOptions, scales: { ...chartOptions.scales, y: { ...chartOptions.scales.y, max: 100, ticks: { callback: v => v + '%' } } } } });
+        
+        // Data updates
+        function updateData() {
+            fetch('/api/realtime').then(r=>r.json()).then(data=>{
+                const raw = data.raw || [], pred = data.predictions || [];
+                if(raw.length){
+                    ppgChart.data.labels = Array.from({length:raw.length},(_,i)=>i);
+                    ppgChart.data.datasets[0].data = raw.map(d=>d.ppg||0);
+                    edaChart.data.labels = Array.from({length:raw.length},(_,i)=>i);
+                    edaChart.data.datasets[0].data = raw.map(d=>d.eda||0);
+                    tempChart.data.labels = Array.from({length:raw.length},(_,i)=>i);
+                    tempChart.data.datasets[0].data = raw.map(d=>d.temp||0);
+                    ppgChart.update('none'); edaChart.update('none'); tempChart.update('none');
+                }
+                if(pred.length){
+                    stressChart.data.labels = Array.from({length:pred.length},(_,i)=>i);
+                    stressChart.data.datasets[0].data = pred.map(d=>(d.probability||0)*100);
+                    stressChart.update('none');
+                    const latest = pred[0];
+                    const prob = (latest.probability||0)*100;
+                    document.getElementById('stress-bar').style.width = prob+'%';
+                    document.getElementById('stress-prob').textContent = prob.toFixed(1)+'%';
+                    let stateText, stateLevel;
+                    if(prob>70){ stateText='High Stress'; stateLevel='stress'; }
+                    else if(prob>40){ stateText='Caution'; stateLevel='warning'; }
+                    else{ stateText='Normal'; stateLevel='normal'; }
+                    const stressState = document.getElementById('stress-state');
+                    stressState.textContent = stateText;
+                    stressState.setAttribute('data-state', stateLevel);
+                    if(latest.timestamp) document.getElementById('stress-time').textContent = new Date(latest.timestamp).toLocaleTimeString();
+                }
+            }).catch(e=>console.error(e));
+            
+            fetch('/api/status').then(r=>r.json()).then(data=>{
+                const bleStatus = document.getElementById('ble-status');
+                const ind = document.querySelector('#connection-status .status-indicator');
+                if(data.ble_connected){
+                    bleStatus.textContent='Connected';
+                    ind.className='status-indicator status-connected';
+                } else {
+                    bleStatus.textContent='Disconnected';
+                    ind.className='status-indicator status-disconnected';
+                }
+            }).catch(e=>console.error(e));
+            updateHourlyAndDaily();
+        }
+        
+        function updateHourlyAndDaily() {
+            Promise.all([
+                fetch('/api/realtime/hourly').then(r=>r.json()),
+                fetch('/api/realtime/daily?days=7').then(r=>r.json())
+            ]).then(([hourly,daily])=>{
+                if(hourly && hourly.length){
+                    hourlyChart.data.labels = hourly.map(d=>`${d.hour}:00`);
+                    hourlyChart.data.datasets[0].data = hourly.map(d=>d.avg_stress||0);
+                    hourlyChart.update('none');
+                }
+                if(daily && daily.length){
+                    dailyChart.data.labels = daily.map(d=>{ let date=new Date(d.date); return `${date.getMonth()+1}/${date.getDate()}`; });
+                    dailyChart.data.datasets[0].data = daily.map(d=>d.avg_stress||0);
+                    dailyChart.update('none');
+                    const avg = daily.reduce((s,d)=>s+(d.avg_stress||0),0)/daily.length;
+                    const total = daily.reduce((s,d)=>s+(d.count||0),0);
+                    const stressDays = daily.filter(d=>(d.stress_percentage||0)>50).length;
+                    document.getElementById('avg-stress').textContent = avg.toFixed(1)+'%';
+                    document.getElementById('total-readings').textContent = total;
+                    document.getElementById('stress-days').textContent = stressDays;
+                }
+                fetch('/api/alert/history').then(r=>r.json()).then(history=>{
+                    const container = document.getElementById('alert-history');
+                    if(!history||history.length===0) container.innerHTML='<div class="text-center">No alerts yet</div>';
+                    else{
+                        let html='';
+                        history.forEach(a=>{
+                            const time=new Date(a.timestamp);
+                            const timeStr=`${time.getMonth()+1}/${time.getDate()} ${time.getHours().toString().padStart(2,'0')}:${time.getMinutes().toString().padStart(2,'0')}`;
+                            html+=`<div class="alert-item"><div><div>${a.message||'Alert'}</div><div class="alert-time" style="font-size:0.75rem;color:var(--md-on-surface-variant);">${timeStr}</div></div><span>${(a.continuous_hours||0).toFixed(1)}h</span></div>`;
+                        });
+                        container.innerHTML=html;
+                    }
+                }).catch(e=>console.error(e));
+            }).catch(e=>console.error(e));
+        }
+        
+        // Alert settings
+        async function loadAlertSettings() {
+            try{
+                const resp = await fetch('/api/alert/config');
+                const cfg = await resp.json();
+                document.getElementById('alert-enabled').checked = cfg.enabled;
+                document.getElementById('min-duration').value = cfg.min_duration_hours;
+                document.getElementById('reminder-interval').value = cfg.reminder_interval_minutes;
+                document.getElementById('stress-threshold').value = cfg.stress_threshold;
+                document.getElementById('max-alerts').value = cfg.max_alerts_per_day;
+                document.getElementById('message-length').value = cfg.message_max_length;
+            }catch(e){}
+        }
+        
+        async function saveAlertSettings() {
+            const config = {
+                enabled: document.getElementById('alert-enabled').checked,
+                min_duration_hours: parseFloat(document.getElementById('min-duration').value),
+                reminder_interval_minutes: parseInt(document.getElementById('reminder-interval').value),
+                stress_threshold: parseFloat(document.getElementById('stress-threshold').value),
+                max_alerts_per_day: parseInt(document.getElementById('max-alerts').value),
+                message_max_length: parseInt(document.getElementById('message-length').value)
+            };
+            try{
+                const resp = await fetch('/api/alert/config', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(config) });
+                const data = await resp.json();
+                if(data.success) showError('Alert settings saved');
+                else showError('Save failed');
+            }catch(e){ showError('Save failed'); }
+        }
+        
+        // AI configuration
+        async function loadAIConfig() {
+            try{
+                const resp = await fetch('/api/ai/config');
+                const cfg = await resp.json();
+                document.getElementById('api-key').value = cfg.api_key || '';
+                document.getElementById('base-url').value = cfg.base_url || '';
+                document.getElementById('ai-model').value = cfg.model || '';
+            }catch(e){}
+        }
+        
+        async function saveAISettings() {
+            const config = {
+                api_key: document.getElementById('api-key').value,
+                base_url: document.getElementById('base-url').value,
+                model: document.getElementById('ai-model').value
+            };
+            try{
+                const resp = await fetch('/api/ai/config', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(config) });
+                const data = await resp.json();
+                if(data.success) showError('AI settings saved');
+                else showError('Save failed');
+            }catch(e){ showError('Save failed'); }
+        }
+        
+        // AI chat
+        async function startConversation() {
+            try{
+                const resp = await fetch('/api/ai/start', { method:'POST' });
+                const data = await resp.json();
+                if(data.success){
+                    currentSessionId = data.session_id;
+                    document.getElementById('start-conversation').disabled = true;
+                    document.getElementById('end-conversation').disabled = false;
+                    document.getElementById('message-input').disabled = false;
+                    document.getElementById('send-message').disabled = false;
+                    const placeholder = document.getElementById('chat-placeholder');
+                    if(placeholder) placeholder.style.display = 'none';
+                    addMessage('assistant', 'Hello! I am your stress analysis assistant. How can I help you today?');
+                } else showError(data.error || 'Failed to start conversation');
+            } catch(e){ showError('Network error'); }
+        }
+        
+        async function endConversation() {
+            if(!currentSessionId) return;
+            try{
+                await fetch('/api/ai/end', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({session_id:currentSessionId}) });
+                currentSessionId = null;
+                document.getElementById('start-conversation').disabled = false;
+                document.getElementById('end-conversation').disabled = true;
+                document.getElementById('message-input').disabled = true;
+                document.getElementById('send-message').disabled = true;
+                addMessage('assistant', 'Conversation ended. Thank you for using the service!');
+            } catch(e){}
+        }
+        
+        async function sendMessage() {
+            const input = document.getElementById('message-input');
+            const message = input.value.trim();
+            if(!message || !currentSessionId) return;
+            addMessage('user', message);
+            input.value = '';
+            try{
+                const resp = await fetch('/api/ai/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({session_id:currentSessionId, message}) });
+                const data = await resp.json();
+                if(data.success) addMessage('assistant', data.reply);
+                else showError(data.error || 'Send failed');
+            } catch(e){ showError('Network error'); }
+        }
+        
+        function addMessage(role, content){
+            const container = document.getElementById('chat-container');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${role}`;
+            const time = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+            messageDiv.innerHTML = `<div class="message-content">${content.replace(/\n/g,'<br>')}<div class="message-time">${time}</div></div>`;
+            container.appendChild(messageDiv);
+            container.scrollTop = container.scrollHeight;
+        }
+        
+        function exportData() { window.location.href = '/api/data/export'; }
+        
+        // Socket.IO events
+        socket.on('realtime_data', (data) => {
+            updateData();
+        });
+        
+        socket.on('system_status', (data) => {
+            const bleStatus = document.getElementById('ble-status');
+            const ind = document.querySelector('#connection-status .status-indicator');
+            if(data.ble_connected){
+                bleStatus.textContent='Connected';
+                ind.className='status-indicator status-connected';
+            } else {
+                bleStatus.textContent='Disconnected';
+                ind.className='status-indicator status-disconnected';
+            }
+        });
+        
+        // Initialization
+        document.addEventListener('DOMContentLoaded', async () => {
+            getCurrentUser();
+            loadAlertSettings();
+            loadAIConfig();
+            updateData();
+            setInterval(updateData, 2000);
+            setInterval(updateHourlyAndDaily, 30000);
+            const messageInput = document.getElementById('message-input');
+            if(messageInput) {
+                messageInput.addEventListener('keypress', (e) => { if(e.key==='Enter'){ e.preventDefault(); sendMessage(); } });
+            }
+        });
+    </script>
+</body>
+</html>
